@@ -145,7 +145,7 @@ def create_order(args, **kw):
             comment = _summary(args, lines, channel, total)
             card = keycrm.create_card(
                 title=f"Хайбі: {name}",
-                source_id=config.CHANNELS[channel]["source_id"],
+                source_id=config.source_id(channel),
                 contact={"full_name": name, "phone": phone},
                 products=lines, comment=comment, **config.PIPELINES[kind])
             card_id = card["id"]

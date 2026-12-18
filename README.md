@@ -64,8 +64,8 @@ Hermes зберігає кожну розмову, і сайтову, і з Tele
 | `KEYCRM_API_KEY` | так | офіційний API-ключ KeyCRM: картка, контакт, товари, файл |
 | `KEYCRM_HAIBI_LOGIN`, `KEYCRM_HAIBI_PASSWORD` | для «Спілкування» | користувач «Хайбі» в KeyCRM: його відповіді в чаті |
 | `KEYCRM_WIDGET_TOKEN` | для «Спілкування» | токен віджета «Хайбі (сервер, не ставити на сайт)», канал «AI Agent Site» |
-| `KEYCRM_TG_WIDGET_TOKEN` | для Telegram | те саме для каналу «AI Agent Telegram» |
-| `HYBRO_TG_SOURCE_ID` | для Telegram | номер джерела «АІ Агент Telegram» у KeyCRM (поки 4) |
+| `KEYCRM_TG_WIDGET_TOKEN` | ні | окремий віджет для Telegram; без нього Telegram пише через віджет сайту (у чаті ім'я з позначкою «(Telegram)») |
+| `HYBRO_TG_SOURCE_ID` | ні | номер джерела «АІ Агент Telegram» у KeyCRM; без нього — 4 «АІ Агент Сайт» |
 | `HYBRO_MANAGER_TG_CHAT_ID` | для сповіщень | Telegram chat id менеджера; бот шле йому «Нове замовлення …» через `TELEGRAM_BOT_TOKEN` (вже є в Hermes). Менеджер має один раз написати боту |
 | `HYBRO_HERMES_API_URL`, `HYBRO_HERMES_API_KEY` | ні | звідки читати переписку; за замовчуванням API цього ж профілю і `API_SERVER_KEY` |
 

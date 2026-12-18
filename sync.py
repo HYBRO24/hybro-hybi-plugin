@@ -66,10 +66,15 @@ def _append(rec, lines):
 
 
 def _token(rec):
-    token = config.env(config.CHANNELS[rec["channel"]]["widget_env"])
+    token = config.widget_token(rec["channel"])
     if not token or not config.env("KEYCRM_HAIBI_LOGIN"):
         raise RuntimeError("chat sync is not configured (widget token / Хайбі login)")
     return token
+
+
+def _visitor(rec):
+    name = rec.get("name") or "Клієнт Хайбі"
+    return f"{name} (Telegram)" if rec.get("channel") == "telegram" else name
 
 
 def _first_copy(rec, last_reply=""):
@@ -81,7 +86,7 @@ def _first_copy(rec, last_reply=""):
         if reply and not any(l["role"] == "bot" and l["text"] == reply for l in lines[-3:]):
             lines.append({"role": "bot", "text": reply})   # the turn may not be stored yet
         rec["chat"] = to_chat(lines, widget_token=_token(rec), contact_id=rec.get("contact_id"),
-                              visitor_name=rec.get("name") or "Клієнт Хайбі")
+                              visitor_name=_visitor(rec))
         log.info("hybro-crm: card %s chat %s, %d lines", rec["card_id"], rec["chat"]["crm"], len(lines))
     except Exception as e:
         log.warning("hybro-crm: chat sync failed for card %s: %s", rec["card_id"], e)

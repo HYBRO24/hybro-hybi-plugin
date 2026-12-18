@@ -1,5 +1,5 @@
 name: hybro-crm
-version: 0.2.0
+version: 0.2.1
 description: "HYBRO: Хайбі оформлює замовлення — картка ліда в KeyCRM, переписка в «Спілкуванні», сповіщення менеджеру"
 author: Yellow Duck Coders
 provides_tools:
