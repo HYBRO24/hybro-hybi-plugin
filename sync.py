@@ -1,5 +1,6 @@
 """Copy a Hermes conversation into the «Спілкування» tab of a KeyCRM card."""
 import logging
+import time
 
 from . import config, keycrm, transcript
 from .widget import WidgetChat
@@ -39,10 +40,14 @@ def to_chat(lines, *, widget_token, contact_id, visitor_name):
         chat.close()
 
 
+SETTLE_SECONDS = 40  # let Хайбі finish the reply with the order number and payment details
+
+
 def run(session_id, card_id, contact_id, channel, client_name):
     """Background job after the card exists. Never raises."""
     lines = []
     try:
+        time.sleep(SETTLE_SECONDS)
         lines = transcript.fetch(session_id)
         token = config.env(config.CHANNELS[channel]["widget_env"])
         if not token or not config.env("KEYCRM_HAIBI_LOGIN"):
