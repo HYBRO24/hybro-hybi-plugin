@@ -11,11 +11,15 @@ from pathlib import Path
 _lock = threading.RLock()
 
 
-def _file():
+def data_dir():
     home = Path(os.getenv("HERMES_HOME", Path.home() / ".hermes"))
-    p = home / "plugin-data" / "hybro-crm" / "orders.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
+    d = home / "plugin-data" / "hybro-crm"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _file():
+    return data_dir() / "orders.json"
 
 
 def _load():
