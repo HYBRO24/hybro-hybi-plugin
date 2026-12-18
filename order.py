@@ -6,7 +6,7 @@ import re
 import threading
 from pathlib import Path
 
-from . import config, keycrm, prices, sync, transcript
+from . import config, keycrm, prices, state, sync, transcript
 from .http import request
 
 log = logging.getLogger("hybro_crm")
@@ -66,31 +66,6 @@ def _phone(p):
     if len(d) == 12 and d.startswith("380"):
         return "+" + d
     return None
-
-
-def _state_file():
-    home = Path(os.getenv("HERMES_HOME", Path.home() / ".hermes"))
-    p = home / "plugin-data" / "hybro-crm" / "orders.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-def _seen(key):
-    p = _state_file()
-    try:
-        return json.loads(p.read_text()).get(key)
-    except Exception:
-        return None
-
-
-def _remember(key, value):
-    p = _state_file()
-    try:
-        data = json.loads(p.read_text())
-    except Exception:
-        data = {}
-    data[key] = value
-    p.write_text(json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def _channel(session_id):
@@ -159,7 +134,7 @@ def create_order(args, **kw):
         if not lines:
             return _fail("Немає товарів.")
         with _lock:
-            prev = key and _seen(key)
+            prev = key and state.seen(key)
             if prev:
                 return json.dumps({"ok": True, "order": prev["title"], "duplicate": True,
                                    "note": "Це замовлення вже передано менеджеру раніше."},
@@ -176,7 +151,7 @@ def create_order(args, **kw):
             card_id = card["id"]
             title = f"№{card_id}"
             if key:
-                _remember(key, {"card_id": card_id, "title": title})
+                state.remember(key, {"card_id": card_id, "title": title})
         contact_id = card.get("contact_id")
         if not contact_id:
             try:
@@ -185,9 +160,10 @@ def create_order(args, **kw):
                 contact_id = None
         _notify_manager(f"Нове замовлення від Хайбі ({config.CHANNELS[channel]['label']})\n"
                         f"{title} · {name}, {phone}\n{comment}")
-        if session_id:
-            threading.Thread(target=sync.run, daemon=True,
-                             args=(session_id, card_id, contact_id, channel, name)).start()
+        if session_id:  # chat copy: the post_llm_call hook after this turn, or the timer
+            state.put({"session_id": session_id, "card_id": card_id, "contact_id": contact_id,
+                       "channel": channel, "name": name})
+            threading.Thread(target=sync.fallback, args=(session_id,), daemon=True).start()
         return json.dumps({"ok": True, "order": title, "total": total,
                            "items": [f"{l['name']} × {l['quantity']}" for l in lines]},
                           ensure_ascii=False)

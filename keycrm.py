@@ -40,9 +40,14 @@ def card_contact_id(card_id):
 
 def attach_text(card_id, filename, text):
     """Upload a .txt and attach it to the card (fallback when the chat cannot be written)."""
+    return attach_file(card_id, filename, text.encode(), "text/plain; charset=utf-8")
+
+
+def attach_file(card_id, filename, data, ctype):
+    """Upload bytes (a client's photo, a transcript) and attach them to the card."""
     boundary = uuid.uuid4().hex
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
-            f"Content-Type: text/plain; charset=utf-8\r\n\r\n").encode() + text.encode() + \
+            f"Content-Type: {ctype}\r\n\r\n").encode() + data + \
         f"\r\n--{boundary}--\r\n".encode()
     up = unwrap(_api("POST", "/storage/upload", raw=body,
                      headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}))

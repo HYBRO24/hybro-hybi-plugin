@@ -110,6 +110,15 @@ class WidgetChat:
         self._expect("joined-room")
         return self.conversation_id
 
+    def resume(self, customer_id, conversation_id):
+        """Reconnect to a conversation made earlier by start()."""
+        self.customer_id, self.conversation_id = customer_id, conversation_id
+        self._connect()
+        self._emit("join-conversation", {"conversation_id": conversation_id,
+                                         "customer_id": customer_id})
+        self._expect("joined-room")
+        return conversation_id
+
     def _connect(self):
         q = urllib.parse.urlencode({"EIO": "4", "transport": "websocket",
                                     "customer_id": self.customer_id})
