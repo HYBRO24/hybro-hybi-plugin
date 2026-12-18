@@ -8,26 +8,44 @@ _SITE_CONTEXT = re.compile(r"^\s*\[(?:Контекст|Context)[^\]]*\]\s*", re.
 _MARKERS = re.compile(r"\[\[[a-z_]+:.*?\]\]", re.S)
 
 
+# What Hermes adds to a client's message that the client did not write
+_SYSTEM_NOTE = re.compile(r"\[System note:[^\]]*\]\s*(?:\[Now:[^\]]*\])?|\[Now:[^\]]*\]", re.S)
+# Telegram photos arrive as a vision description plus a hint with the cached file's path
+_VISION = re.compile(r"\[The user sent an? (?:image|photo)[^\]]*\]\s*(?:\[If you need a closer look[^\]]*\])?"
+                     r"|\[If you need a closer look[^\]]*\]", re.S | re.I)
+_WIDGET_PHOTO = re.compile(r"\[Відвідувач надіслав фото без підпису\]\s*")
+PHOTO = "[фото]"
+
+
 def _text(content):
+    """Text of a message; images become [фото]. Accepts a string or OpenAI/Anthropic content parts."""
     if isinstance(content, str):
         return content
-    if isinstance(content, list):  # OpenAI content parts
+    if isinstance(content, list):
         parts = []
         for p in content:
-            if p.get("type") == "text":
-                parts.append(p.get("text", ""))
-            elif p.get("type") in ("image_url", "input_image"):
-                parts.append("[фото]")
+            if isinstance(p, str):
+                parts.append(p)
+            elif isinstance(p, dict):
+                if p.get("type") in ("text", "input_text"):
+                    parts.append(p.get("text", ""))
+                elif p.get("type") in ("image_url", "input_image", "image"):
+                    parts.append(PHOTO)
         return "\n".join(x for x in parts if x)
     return ""
 
 
 def clean(role, text):
+    text = _text(text)
     text = _MARKERS.sub("", text or "")
-    text = text.replace("[screenshot]", "[фото]")
+    text = text.replace("[screenshot]", PHOTO)
     if role == "user":
         text = _SITE_CONTEXT.sub("", text)
-    return text.strip()
+        text = _SYSTEM_NOTE.sub("", text)
+        text = _VISION.sub(PHOTO, text)
+        text = _WIDGET_PHOTO.sub("", text)
+        text = re.sub(r"(\[фото\]\s*)+", PHOTO + "\n", text)   # one mark per run of photos
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 def session_info(session_id):

@@ -6,6 +6,7 @@ client sends go to the card's files. The post_llm_call hook drives it (on_turn);
 create_order does the first copy if the hook never fires.
 """
 import base64
+import json
 import logging
 import os
 import re
@@ -115,30 +116,52 @@ MAX_PHOTO = 10 * 1024 * 1024
 KEEP_PENDING_DAYS = 3             # photos of chats without an order are deleted after this
 
 
-def _texts(content):
-    if isinstance(content, str):
-        return [content]
-    return [p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text"] \
-        if isinstance(content, list) else []
+def _parts(content):
+    if isinstance(content, list):
+        return content
+    return [content] if content else []
+
+
+def _image_of(p):
+    """(mime, ext, bytes) for one content part, or a file path (str), or None."""
+    if isinstance(p, str):
+        return None
+    if not isinstance(p, dict):
+        return None
+    src = p.get("source") if isinstance(p.get("source"), dict) else None   # Anthropic style
+    if src and src.get("type") == "base64" and src.get("data"):
+        mime = src.get("media_type") or "image/jpeg"
+        return (mime, mime.split("/")[-1].replace("jpeg", "jpg"), base64.b64decode(src["data"]))
+    img = p.get("image_url")
+    url = img.get("url") if isinstance(img, dict) else (img if isinstance(img, str) else p.get("url") or "")
+    hit = _DATA_URL.match(url or "")
+    if hit:
+        return (hit.group(1), hit.group(2).replace("jpeg", "jpg"), base64.b64decode(hit.group(3)))
+    if url and url.startswith("/"):
+        return url
+    return None
 
 
 def _photos(history, user_message=""):
-    """Images of the last user message, as (mime, ext, bytes): inline (site) or cached files (Telegram)."""
-    out, paths = [], set()
-    last = next((m for m in reversed(history or []) if m.get("role") == "user"), None)
-    content = (last or {}).get("content")
-    for p in content if isinstance(content, list) else []:
-        img = p.get("image_url")
-        url = img.get("url") if isinstance(img, dict) else (img or p.get("url") or "")
-        hit = _DATA_URL.match(url or "")
-        if hit:
+    """Images the client sent this turn, as (mime, ext, bytes). Site: inline in the message;
+    Telegram: a file in Hermes' cache named in the text. Never raises."""
+    out, paths, texts = [], set(), []
+    last = next((m for m in reversed(history or []) if isinstance(m, dict) and m.get("role") == "user"), None)
+    for content in ((last or {}).get("content"), user_message):
+        for p in _parts(content):
             try:
-                out.append((hit.group(1), hit.group(2).replace("jpeg", "jpg"), base64.b64decode(hit.group(3))))
+                got = _image_of(p)
             except Exception:
-                pass
-        elif url and url.startswith("/"):
-            paths.add(url)
-    for text in _texts(content) + [user_message or ""]:
+                got = None
+            if isinstance(got, tuple):
+                out.append(got)
+            elif isinstance(got, str):
+                paths.add(got)
+            if isinstance(p, str):
+                texts.append(p)
+            elif isinstance(p, dict) and isinstance(p.get("text"), str):
+                texts.append(p["text"])
+    for text in texts:
         paths.update(m.group(1) for m in _PATH.finditer(text))
     for path in sorted(paths):
         try:
@@ -147,7 +170,36 @@ def _photos(history, user_message=""):
                 out.append((_MIME[ext], ext.replace("jpeg", "jpg"), open(path, "rb").read()))
         except Exception:
             pass
-    return out
+    uniq, seen = [], set()      # the same picture may sit in history and in user_message
+    for ph in out:
+        key = (len(ph[2]), ph[2][:64])
+        if key not in seen:
+            seen.add(key)
+            uniq.append(ph)
+    return uniq
+
+
+def _shape(x, depth=0):
+    """Structure of a hook argument without its content, for debugging formats."""
+    if depth > 3:
+        return "…"
+    if isinstance(x, dict):
+        return {k: _shape(v, depth + 1) for k, v in list(x.items())[:12]}
+    if isinstance(x, list):
+        return [_shape(v, depth + 1) for v in x[:6]]
+    if isinstance(x, str):
+        return f"str[{len(x)}]" + (":" + x[:22] if x.startswith(("data:", "/", "[")) else "")
+    return type(x).__name__
+
+
+def _debug(session_id, user_message, history):
+    try:
+        (state.data_dir() / "last_turn.json").write_text(json.dumps(
+            {"session": session_id[:12], "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+             "user_message": _shape(user_message), "last": _shape((history or [])[-2:])},
+            ensure_ascii=False, indent=1))
+    except Exception:
+        pass
 
 
 def _pending_dir(session_id):
@@ -207,6 +259,7 @@ def _turn(rec, user_message, reply, photos):
     text = _PATH.sub("", transcript.clean("user", user_message or "")).strip()
     if photos:
         note = f"[фото: {n} у файлах картки]" if n else "[фото не вдалося зберегти]"
+        text = text.replace(transcript.PHOTO, "").strip()
         text = f"{text}\n{note}" if text else note
     lines = [l for l in ({"role": "client", "text": text},
                          {"role": "bot", "text": transcript.clean("assistant", reply or "")}) if l["text"]]
@@ -226,6 +279,7 @@ def on_turn(session_id=None, user_message="", assistant_response="", conversatio
     if not session_id:
         return
     history = list(conversation_history or [])[-4:]
+    _debug(session_id, user_message, history)
     if not state.get(session_id):
         photos = _photos(history, user_message)
         if photos:
