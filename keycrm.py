@@ -1,0 +1,103 @@
+"""KeyCRM: the official API (cards, files) and the web app's internal API (chats)."""
+import threading
+import time
+import uuid
+
+from . import config
+from .http import request, unwrap
+
+
+# ---------- official API (KEYCRM_API_KEY) ----------
+
+def _api(method, path, **kw):
+    return request(method, config.KEYCRM_API + path, token=config.env("KEYCRM_API_KEY"), **kw)
+
+
+def create_card(*, title, source_id, pipeline_id, status_id, contact, products, comment):
+    card = _api("POST", "/pipelines/cards", data={
+        "title": title,
+        "source_id": source_id,
+        "pipeline_id": pipeline_id,
+        "status_id": status_id,
+        "manager_comment": comment,
+        "contact": contact,
+        "products": [{k: p[k] for k in ("sku", "name", "price", "quantity")} for p in products],
+    })
+    card = unwrap(card)
+    if status_id and card.get("status_id") != status_id:  # create ignores the stage: move it
+        try:
+            _api("PUT", f"/pipelines/cards/{card['id']}", data={"status_id": status_id})  # → {"status": true}
+            card["status_id"] = status_id
+        except Exception:
+            pass  # the card exists; a wrong stage is not worth failing the order
+    return card
+
+
+def card_contact_id(card_id):
+    card = unwrap(_api("GET", f"/pipelines/cards/{card_id}?include=contact"))
+    return card.get("contact_id") or (card.get("contact") or {}).get("id")
+
+
+def attach_text(card_id, filename, text):
+    """Upload a .txt and attach it to the card (fallback when the chat cannot be written)."""
+    boundary = uuid.uuid4().hex
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
+            f"Content-Type: text/plain; charset=utf-8\r\n\r\n").encode() + text.encode() + \
+        f"\r\n--{boundary}--\r\n".encode()
+    up = unwrap(_api("POST", "/storage/upload", raw=body,
+                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}))
+    _api("POST", f"/pipelines/cards/{card_id}/attachment/{up['id']}")
+    return up["id"]
+
+
+# ---------- internal API (the «Хайбі» KeyCRM user) ----------
+
+class Internal:
+    """Session of the «Хайбі» user in the KeyCRM web API. Undocumented: may change without notice."""
+    _lock = threading.Lock()
+    _token = None
+    _until = 0.0
+
+    def token(self):
+        with self._lock:
+            if self._token and time.time() < self._until:
+                return self._token
+            r = request("POST", config.KEYCRM_INTERNAL + "/auth/login", data={
+                "username": config.env("KEYCRM_HAIBI_LOGIN"),
+                "password": config.env("KEYCRM_HAIBI_PASSWORD"),
+            })
+            r = unwrap(r)
+            Internal._token = r.get("access_token") or r.get("token")
+            if not Internal._token:
+                raise RuntimeError("KeyCRM login: no access_token in answer")
+            Internal._until = time.time() + 20 * 3600  # token lives 24 h
+            return Internal._token
+
+    def call(self, method, path, **kw):
+        return request(method, config.KEYCRM_INTERNAL + path, token=self.token(), **kw)
+
+    def find_conversation(self, external_id, tries=20, pause=1.0):
+        """KeyCRM conversation created by the widget; its external_id is the widget conversation id."""
+        for _ in range(tries):
+            for c in unwrap(self.call("GET", "/conversations?per_page=30")) or []:
+                if str(c.get("external_id")) == str(external_id):
+                    return c
+            time.sleep(pause)
+        return None
+
+    def messages(self, conv_id):
+        return unwrap(self.call("GET", f"/conversations/{conv_id}/messages?per_page=100")) or []
+
+    def wait_incoming(self, conv_id, text, tries=25, pause=0.8):
+        for _ in range(tries):
+            if any(m.get("type") == "incoming" and (m.get("message_body") or "").strip() == text.strip()
+                   for m in self.messages(conv_id)):
+                return True
+            time.sleep(pause)
+        return False
+
+    def reply(self, conv_id, text):
+        return self.call("POST", f"/conversations/{conv_id}/messages", data={"message_body": text})
+
+    def link_contact(self, conv_id, contact_id):
+        return self.call("PUT", f"/conversations/{conv_id}", data={"contact_id": contact_id})
