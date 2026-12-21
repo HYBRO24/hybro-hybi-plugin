@@ -38,6 +38,39 @@ def card_contact_id(card_id):
     return card.get("contact_id") or (card.get("contact") or {}).get("id")
 
 
+def get_card(card_id):
+    return unwrap(_api("GET", f"/pipelines/cards/{card_id}?include=products,contact"))
+
+
+def cards_in(status_ids, pages=3):
+    """Cards on these stages (newest first), up to pages × 50."""
+    out = []
+    for page in range(1, pages + 1):
+        r = _api("GET", "/pipelines/cards?limit=50&page=%d&filter%%5Bstatus_id%%5D=%s"
+                 % (page, ",".join(map(str, status_ids))))
+        out += (r or {}).get("data") or []
+        if not r or (r.get("current_page") or page) >= (r.get("last_page") or page):
+            break
+    return out
+
+
+def append_comment(card_id, text):
+    """Add a paragraph to the card's «Замітка», keeping what is there. The API reads it as
+    manager_comment but writes it as note; reads lag a few minutes behind writes, so the answer
+    of the PUT is trusted. If KeyCRM refuses, the text goes to the card as a file.
+    Returns "comment" or "file"."""
+    cur = (get_card(card_id).get("manager_comment") or "").rstrip()
+    new = f"{cur}\n\n{text}" if cur else text
+    try:
+        r = _api("PUT", f"/pipelines/cards/{card_id}", data={"note": new})
+        if isinstance(r, dict) and r.get("status") is True:
+            return "comment"
+    except Exception:
+        pass
+    attach_text(card_id, f"hybi-{card_id}-{time.strftime('%m%d-%H%M%S')}.txt", text)
+    return "file"
+
+
 def attach_text(card_id, filename, text):
     """Upload a .txt and attach it to the card (fallback when the chat cannot be written)."""
     return attach_file(card_id, filename, text.encode(), "text/plain; charset=utf-8")

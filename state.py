@@ -47,3 +47,22 @@ def get(session_id):
 
 def put(rec):
     remember("s:" + rec["session_id"], rec)
+
+
+def sessions():
+    """All order records (the «s:» keys)."""
+    with _lock:
+        return [v for k, v in _load().items() if k.startswith("s:") and isinstance(v, dict)]
+
+
+def update(session_id, **fields):
+    """Read-modify-write of one order record under the lock. Returns the record or None."""
+    with _lock:
+        data = _load()
+        rec = data.get("s:" + session_id)
+        if not rec:
+            return None
+        rec.update(fields)
+        data["s:" + session_id] = rec
+        _file().write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        return rec

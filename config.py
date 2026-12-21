@@ -42,6 +42,87 @@ def widget_token(channel):
     return ""
 
 
+# ---------- Nova Poshta / waybills ----------
+NP_SENDER_CITY = "db5c8902-391c-11dd-90d9-001a92567626"   # Черкаси (CityRef); client to confirm
+PAID_STATUSES = {11: "HYBRO Towel → Оплачено", 81: "HYBRID → Оплачено"}  # the manager's «go» for a waybill
+TTN_POLL_SECONDS = 180
+# Packed weight, kg, by the start of the product name (longest prefix wins). Client 21.12; HYBRID 375 — brief R60.
+# Unknown models weigh DEFAULT_WEIGHT (owner YDC 21.12); NP re-weighs at the branch anyway.
+DEFAULT_WEIGHT = 10
+WEIGHTS = {
+    "HYBRO S 1L": 5,
+    "HYBRO S 1K": 5,   # same panel as 1L (prices.json counts 1K as 1L)
+    "HYBRO S 2M": 9,
+    "HYBRO S 3M": 11,
+    "HYBRID 375": 10,
+}
+# Box size, cm (length, width, height), same keys. Flatbox. 3M: client wrote «122 х 498 6» → read as 122×49×6.
+SIZES = {
+    "HYBRO S 1L": (62, 32, 6),
+    "HYBRO S 1K": (62, 32, 6),
+    "HYBRO S 2M": (92, 49, 6),
+    "HYBRO S 3M": (122, 49, 6),
+}
+NP_SENDER_CONTACT = "b40b39a6-4057-11f0-a1d5-48df37b921da"   # Сушко В. Ю., as on the latest waybills
+NP_SENDER_WAREHOUSE_REF = "7b422fb3-e1b8-11e3-8c4a-0050568002cf"  # Черкаси, відділення №2 (вантажне)
+DEFAULT_SIZE = (100, 50, 10)      # cm, for products without a known box; NP re-measures anyway
+NP_PAYER = "Recipient"            # client 21.12: delivery is always paid by the client
+NP_SENDER_WAREHOUSE = "Черкаси, відділення №2 (вантажне)"   # client 21.12; ref resolved when waybills go live
+NP_PACKING_NOTE = "флетбокс"      # client 21.12: always in the shipment's note
+NP_SHIP = "next_workday"          # client 21.12: shipped the next working day after payment (Mon–Fri)
+NP_SEAT_PER_ITEM = True           # client 21.12: every product is its own box (seat)
+
+
+# Manager notices (new order, waybill the client did not get) go from the company Telegram account
+# to the phone in HYBRO_MANAGER_PHONE (Hermes Keys). No number in the code.
+MANAGER_PHONE = ""
+
+
+def manager_phone():
+    return env("HYBRO_MANAGER_PHONE") or MANAGER_PHONE
+
+
+def np_sender_city():
+    return env("HYBRO_NP_SENDER_CITY") or NP_SENDER_CITY
+
+
+def ttn_enabled():
+    """Off by default: the watcher only logs what it would do."""
+    return env("HYBRO_TTN_ENABLED") == "1"
+
+
+def seats_of(lines):
+    """One box per product: [{name, weight, size}]."""
+    out = []
+    for ln in lines:
+        name = str(ln.get("name") or "").upper()
+        keys = [k for k in WEIGHTS if name.startswith(k.upper())]
+        key = max(keys, key=len) if keys else None
+        sk = [k for k in SIZES if name.startswith(k.upper())]
+        for _ in range(int(ln.get("quantity") or 1)):
+            out.append({"name": ln.get("name"), "weight": WEIGHTS[key] if key else DEFAULT_WEIGHT,
+                        "size": SIZES[max(sk, key=len)] if sk else DEFAULT_SIZE})
+    return out
+
+
+def description_of(lines):
+    names = " ".join(str(l.get("name") or "").upper() for l in lines)
+    return "Обігрівач" if names.startswith("HYBRID") and "HYBRO" not in names else "Рушникосушка"
+
+
+def weight_of(lines):
+    """[{name, quantity}] → (kg, [names weighed by DEFAULT_WEIGHT because their weight is unknown])."""
+    total, assumed = 0.0, []
+    for ln in lines:
+        name = str(ln.get("name") or "").upper()
+        keys = [k for k in WEIGHTS if name.startswith(k.upper())]
+        if not keys:
+            assumed.append(ln.get("name"))
+        kg = WEIGHTS[max(keys, key=len)] if keys else DEFAULT_WEIGHT
+        total += kg * int(ln.get("quantity") or 1)
+    return total, assumed
+
+
 BOT_SIGNATURE = ""  # replies are posted from the «Хайбі» KeyCRM user, so no prefix needed
 
 

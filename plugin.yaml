@@ -1,9 +1,11 @@
 name: hybro-crm
-version: 0.3.1
+version: 0.4.0
 description: "HYBRO: Хайбі оформлює замовлення — картка ліда в KeyCRM, переписка в «Спілкуванні», сповіщення менеджеру"
 author: Yellow Duck Coders
 provides_tools:
   - create_order
+  - check_delivery
+  - update_delivery
 requires_env:
   - name: KEYCRM_API_KEY
     description: Офіційний API-ключ KeyCRM (Налаштування → Основні → API-ключ)

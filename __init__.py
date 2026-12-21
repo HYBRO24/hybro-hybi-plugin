@@ -1,4 +1,6 @@
 """hybro-crm: Хайбі оформлює замовлення в KeyCRM. Опис — README.md."""
+from . import ttn
+from .delivery import CHECK_SCHEMA, UPDATE_SCHEMA, check_delivery, update_delivery
 from .order import SCHEMA, create_order
 from .sync import on_turn
 
@@ -12,6 +14,11 @@ def register(ctx):
         description="Оформлення замовлення HYBRO в KeyCRM",
         emoji="🧾",
     )
+    ctx.register_tool(name="check_delivery", toolset="hybro_crm", schema=CHECK_SCHEMA,
+                      handler=check_delivery, description="Перевірка доставки Новою Поштою", emoji="📦")
+    ctx.register_tool(name="update_delivery", toolset="hybro_crm", schema=UPDATE_SCHEMA,
+                      handler=update_delivery, description="Зміна доставки до створення ТТН", emoji="📦")
+    ttn.start()  # background: paid cards → waybill (for now: log only)
     # after every reply: copy the order's chat to KeyCRM and keep appending to it
     if hasattr(ctx, "register_hook"):
         ctx.register_hook("post_llm_call", on_turn)

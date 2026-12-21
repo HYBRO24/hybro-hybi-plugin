@@ -6,7 +6,7 @@ import re
 import threading
 from pathlib import Path
 
-from . import config, keycrm, prices, state, sync, transcript
+from . import config, delivery as dlv, keycrm, notify, prices, state, sync, transcript
 from .http import request
 
 log = logging.getLogger("hybro_crm")
@@ -41,7 +41,10 @@ SCHEMA = {
                           "required": ["code"]},
             },
             "delivery": {"type": "string",
-                         "description": "Нова Пошта: місто і № вантажного відділення або адреса для кур'єра; «уточнить менеджер», якщо ще немає"},
+                         "description": "Нова Пошта: місто і № вантажного відділення або адреса. Перед цим перевір через "
+                                        "check_delivery: перевірена доставка підставиться сама. «уточнить менеджер», якщо ще немає"},
+            "recipient_name": {"type": "string", "description": "Отримувач посилки, якщо не сам клієнт"},
+            "recipient_phone": {"type": "string", "description": "Телефон отримувача, якщо не клієнт"},
             "payment": {"type": "string", "enum": list(PAYMENTS),
                         "description": "Спосіб оплати"},
             "edrpou": {"type": "string", "description": "ЄДРПОУ, якщо оплата від ТОВ"},
@@ -69,6 +72,8 @@ def _phone(p):
 
 
 def _channel(session_id):
+    if (session_id or "").startswith("tg-hybro-"):   # the MTProto bridge of the company account
+        return "telegram"
     try:
         from gateway.session_context import get_session_env  # type: ignore
         plat = get_session_env("HERMES_SESSION_PLATFORM")
@@ -86,15 +91,18 @@ def _channel(session_id):
     return "site"
 
 
-def _summary(a, lines, channel, total):
+def _summary(a, lines, channel, total, checked=None):
     goods = "; ".join(f"{l['name']} × {l['quantity']} — {l['price'] * l['quantity']:,} грн".replace(",", " ")
                       for l in lines)
     parts = [
         f"Хайбі · {config.CHANNELS[channel]['label']}",
         f"Товари: {goods}. Разом {total:,} грн".replace(",", " "),
-        f"Доставка: {a.get('delivery') or 'уточнити'}",
+        f"Доставка: {checked['text']} (перевірено НП)" if checked else
+        f"Доставка: {a.get('delivery') or 'уточнити'}" + (" — ⚠️ не перевірено в НП" if a.get("delivery") else ""),
         f"Оплата: {PAYMENTS.get(a.get('payment'), 'уточнити')}" + (f", ЄДРПОУ {a['edrpou']}" if a.get("edrpou") else ""),
     ]
+    if a.get("recipient_name") or a.get("recipient_phone"):
+        parts.append(f"Отримувач: {a.get('recipient_name') or ''} {a.get('recipient_phone') or ''}".rstrip())
     if a.get("connection"):
         parts.append(f"Підключення: {a['connection']}")
     if a.get("comment"):
@@ -103,16 +111,7 @@ def _summary(a, lines, channel, total):
 
 
 def _notify_manager(text):
-    token, chat = config.env("TELEGRAM_BOT_TOKEN"), config.env("HYBRO_MANAGER_TG_CHAT_ID")
-    if not (token and chat):
-        return False
-    try:
-        request("POST", f"https://api.telegram.org/bot{token}/sendMessage",
-                data={"chat_id": chat, "text": text, "disable_web_page_preview": True})
-        return True
-    except Exception as e:
-        log.warning("hybro-crm: manager notify failed: %s", e)
-        return False
+    return notify.to_manager(text)
 
 
 def create_order(args, **kw):
@@ -142,7 +141,8 @@ def create_order(args, **kw):
             channel = _channel(session_id)
             kind = prices.pipeline_kind(lines, bool(args.get("is_dealer")))
             total = sum(l["price"] * l["quantity"] for l in lines)
-            comment = _summary(args, lines, channel, total)
+            checked = dlv.checked(session_id)
+            comment = _summary(args, lines, channel, total, checked)
             card = keycrm.create_card(
                 title=f"Хайбі: {name}",
                 source_id=config.source_id(channel),
@@ -152,20 +152,25 @@ def create_order(args, **kw):
             title = f"№{card_id}"
             if key:
                 state.remember(key, {"card_id": card_id, "title": title})
+            recipient = {"name": (args.get("recipient_name") or name).strip(),
+                         "phone": _phone(args.get("recipient_phone")) or phone}
         contact_id = card.get("contact_id")
         if not contact_id:
             try:
                 contact_id = keycrm.card_contact_id(card_id)
             except Exception:
                 contact_id = None
-        _notify_manager(f"Нове замовлення від Хайбі ({config.CHANNELS[channel]['label']})\n"
-                        f"{title} · {name}, {phone}\n{comment}")
+        threading.Thread(target=_notify_manager, daemon=True,   # MTProto send may take a while
+                         args=(f"Нове замовлення від Хайбі ({config.CHANNELS[channel]['label']})\n"
+                               f"{title} · {name}, {phone}\n{comment}",)).start()
         if session_id:  # chat copy: the post_llm_call hook after this turn, or the timer
             state.put({"session_id": session_id, "card_id": card_id, "contact_id": contact_id,
-                       "channel": channel, "name": name})
+                       "channel": channel, "name": name, "phone": phone, "recipient": recipient,
+                       "pipeline": kind, "delivery": checked})
             threading.Thread(target=sync.fallback, args=(session_id,), daemon=True).start()
         return json.dumps({"ok": True, "order": title, "total": total,
-                           "items": [f"{l['name']} × {l['quantity']}" for l in lines]},
+                           "items": [f"{l['name']} × {l['quantity']}" for l in lines],
+                           "delivery_checked": bool(checked)},
                           ensure_ascii=False)
     except Exception as e:
         log.exception("hybro-crm: create_order failed")
