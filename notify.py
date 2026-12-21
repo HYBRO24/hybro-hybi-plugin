@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import subprocess
+import time
 from pathlib import Path
 
 from . import config
@@ -55,14 +56,21 @@ def to_manager(text):
     if phone and send(phone, text, "Менеджер HYBRO").get("ok"):
         return True
     token, chat = config.env("TELEGRAM_BOT_TOKEN"), config.env("HYBRO_MANAGER_TG_CHAT_ID")
-    if token and chat:
+    if not (token and chat):
+        log.error("hybro-crm: MANAGER NOT NOTIFIED, not set in Keys: %s", ", ".join(
+            n for n, v in (("TELEGRAM_BOT_TOKEN", token), ("HYBRO_MANAGER_TG_CHAT_ID", chat)) if not v))
+        return False
+    from .http import request
+    for attempt in range(3):
         try:
-            from .http import request
             request("POST", f"https://api.telegram.org/bot{token}/sendMessage",
                     data={"chat_id": chat, "text": text, "disable_web_page_preview": True})
             return True
-        except Exception as e:
-            log.warning("hybro-crm: manager notify by bot failed: %s", e)
+        except Exception as e:   # the error text may carry the URL with the token: hide it
+            log.warning("hybro-crm: manager notify by bot failed (%d/3): %s", attempt + 1,
+                        str(e).replace(token, "***")[:200])
+            time.sleep(3 * attempt)
+    log.error("hybro-crm: MANAGER NOT NOTIFIED")
     return False
 
 

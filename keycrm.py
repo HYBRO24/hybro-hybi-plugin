@@ -54,16 +54,23 @@ def cards_in(status_ids, pages=3):
     return out
 
 
+_written = {}   # card id → [older texts of the comment …, the text we wrote last]
+
+
 def append_comment(card_id, text):
     """Add a paragraph to the card's «Замітка», keeping what is there. The API reads it as
     manager_comment but writes it as note; reads lag a few minutes behind writes, so the answer
     of the PUT is trusted. If KeyCRM refuses, the text goes to the card as a file.
     Returns "comment" or "file"."""
     cur = (get_card(card_id).get("manager_comment") or "").rstrip()
+    hist = _written.get(card_id) or []
+    if cur in hist[:-1]:                       # stale read: our last write is not visible yet
+        cur = hist[-1]
     new = f"{cur}\n\n{text}" if cur else text
     try:
         r = _api("PUT", f"/pipelines/cards/{card_id}", data={"note": new})
         if isinstance(r, dict) and r.get("status") is True:
+            _written[card_id] = [t for t in hist if t != cur] + [cur, new.rstrip()]
             return "comment"
     except Exception:
         pass
