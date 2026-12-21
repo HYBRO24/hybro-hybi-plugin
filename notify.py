@@ -92,7 +92,10 @@ def ttn_to_client(rec, ttn, kinds):
     if r.get("ok"):
         return "client"
     card = rec.get("card_id")
-    if to_manager(f"Не вдалося надіслати клієнту ТТН ({r.get('error')}). Перешліть, будь ласка.\n"
+    # no company account set up is the normal mode, not a failure; a real failure is worth naming
+    why = "" if r.get("error") in ("NO_TG_KEYS", "NO_TELETHON") else \
+        f"Сам написати клієнту не зміг ({r.get('error')}).\n"
+    if to_manager(f"ТТН створено. Перешліть клієнту, будь ласка, текст нижче.\n{why}"
                   f"Картка №{card} · {rec.get('name')}, {rec.get('phone')}\n\n{text}"):
         return "manager"
     return "none"

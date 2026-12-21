@@ -72,7 +72,7 @@ def _send(rec, number, lines, again=False):
     if again and where == "none":
         return                                 # already said in the card
     _note(rec["card_id"], {"client": f"Хайбі: ТТН {number} і відео монтажу надіслано клієнту в Telegram.",
-                           "manager": f"Хайбі: клієнту в Telegram написати не вдалося; ТТН {number} передано менеджеру.",
+                           "manager": f"Хайбі: ТТН {number} передано менеджеру, щоб переслав клієнту.",
                            "none": f"Хайбі: ТТН {number} нікому не надіслано — передайте клієнту вручну."}[where])
     _log(f"картка {rec['card_id']}: ТТН надіслано → {where}")
 
