@@ -126,7 +126,23 @@ def weight_of(lines):
 BOT_SIGNATURE = ""  # replies are posted from the «Хайбі» KeyCRM user, so no prefix needed
 
 
+def _env_file(name):
+    """This profile's Hermes Keys, read live: a running process does not see keys saved later."""
+    try:
+        with open(os.path.join(os.environ["HERMES_HOME"], ".env"), encoding="utf-8") as f:
+            for line in f:
+                k, sep, v = line.strip().partition("=")
+                if sep and k.removeprefix("export ").strip() == name:
+                    return v.strip().strip("\"'")
+    except Exception:
+        pass
+    return ""
+
+
 def env(name, default=""):
+    v = _env_file(name)
+    if v:
+        return v
     try:  # Hermes secret scope (per profile) when available
         from agent.secret_scope import get_secret  # type: ignore
         v = get_secret(name)

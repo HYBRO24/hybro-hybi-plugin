@@ -65,6 +65,7 @@ def to_manager(text):
         try:
             request("POST", f"https://api.telegram.org/bot{token}/sendMessage",
                     data={"chat_id": chat, "text": text, "disable_web_page_preview": True})
+            log.info("hybro-crm: manager notified by bot")
             return True
         except Exception as e:   # the error text may carry the URL with the token: hide it
             log.warning("hybro-crm: manager notify by bot failed (%d/3): %s", attempt + 1,

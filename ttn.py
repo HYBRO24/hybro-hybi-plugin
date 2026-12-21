@@ -65,10 +65,12 @@ def _done(rec, number, by):
     _log(f"картка {rec['card_id']}: ТТН {number} ({by})")
 
 
-def _send(rec, number, lines):
+def _send(rec, number, lines, again=False):
     kinds = {"hybrid" if str(l["name"]).upper().startswith("HYBRID") else "hybro" for l in lines}
     where = notify.ttn_to_client(rec, number, kinds)
     state.update(rec["session_id"], notified=where)
+    if again and where == "none":
+        return                                 # already said in the card
     _note(rec["card_id"], {"client": f"Хайбі: ТТН {number} і відео монтажу надіслано клієнту в Telegram.",
                            "manager": f"Хайбі: клієнту в Telegram написати не вдалося; ТТН {number} передано менеджеру.",
                            "none": f"Хайбі: ТТН {number} нікому не надіслано — передайте клієнту вручну."}[where])
@@ -110,7 +112,28 @@ def create(rec, card, plan):
     _send(rec, r["number"], plan["lines"])
 
 
+def _resend():
+    """Waybills nobody was told about: try again, unless the waybill is gone from NP."""
+    for rec in state.sessions():
+        if rec.get("notified") != "none" or (rec.get("ttn") or {}).get("by") != "plugin":
+            continue
+        number, tries = rec["ttn"]["number"], rec.get("notify_tries", 0) + 1
+        if tries > 20:
+            continue
+        state.update(rec["session_id"], notify_tries=tries)
+        try:
+            if np.find(marker(rec["card_id"])) != number:
+                state.update(rec["session_id"], notified="gone")
+                continue
+            lines = [{"name": p.get("name")} for p in keycrm.get_card(rec["card_id"]).get("products") or []]
+        except Exception as e:
+            log.warning("hybro-crm: resend for card %s postponed: %s", rec["card_id"], e)
+            continue
+        _send(rec, number, lines, again=True)
+
+
 def tick():
+    _resend()
     open_recs = {r["card_id"]: r for r in state.sessions() if r.get("card_id") and not r.get("ttn")}
     if not open_recs:
         return 0
@@ -150,21 +173,50 @@ def tick():
     return n
 
 
-def _loop():
-    time.sleep(60)
-    lock_path = state.data_dir() / "ttn.lock"
+GEN = time.time()       # when this copy of the plugin was loaded
+STEP = 10               # s between lock checks
+
+
+def _wanted():
+    """Load time of a newer copy that is alive and waiting for the lock, or 0."""
+    try:
+        gen, at = (state.data_dir() / "ttn.want").read_text().split()
+        return float(gen) if time.time() - float(at) < 3 * STEP else 0
+    except Exception:
+        return 0
+
+
+def _hold():
+    """Work while holding the lock; return when a newer copy of the plugin asks for it."""
     while True:
         try:
-            with open(lock_path, "w") as lock:
+            tick()
+        except Exception:
+            log.exception("hybro-crm: waybill round failed")
+        for _ in range(config.TTN_POLL_SECONDS // STEP):
+            time.sleep(STEP)
+            if _wanted() > GEN:
+                return
+
+
+def _loop():
+    """Only one copy works, the newest. The lock is held all the time, not per round: threads of
+    older plugin versions stay in memory until Hermes restarts, and this keeps them idle."""
+    while True:
+        try:
+            with open(state.data_dir() / "ttn.lock", "w") as lock:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except OSError:
-                    pass                    # another Hermes process does this round
+                    if _wanted() <= GEN:
+                        (state.data_dir() / "ttn.want").write_text(f"{GEN} {time.time()}")
                 else:
-                    tick()
+                    log.info("hybro-crm: waybill watcher is active")
+                    _hold()
+                    log.info("hybro-crm: waybill watcher handed over to a newer copy")
         except Exception:
-            log.exception("hybro-crm: waybill round failed")
-        time.sleep(config.TTN_POLL_SECONDS)
+            log.exception("hybro-crm: waybill loop failed")
+        time.sleep(STEP if _wanted() <= GEN else 3 * STEP)
 
 
 def start():
