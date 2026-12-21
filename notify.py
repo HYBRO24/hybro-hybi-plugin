@@ -1,5 +1,5 @@
-"""Messages from the company Telegram account (MTProto), by phone: the client's waybill and the
-manager's notices. The plugin has no Telethon of its own: it runs tg_send.py with the bridge's venv.
+"""The client's waybill goes from the company Telegram account (MTProto), by phone; the manager's
+notices go from the bot. The plugin has no Telethon of its own: it runs tg_send.py with the bridge's venv.
 If the client cannot be reached, the same text goes to the manager to forward."""
 import json
 import logging
@@ -32,7 +32,7 @@ def send(phone, text, name=""):
     py = _tg_dir() / ".venv" / "bin" / "python"
     if not py.exists():
         return {"ok": False, "error": "NO_TELETHON"}
-    api_id, api_hash = config.env("TG_API_ID"), config.env("TG_API_HASH")
+    api_id, api_hash = config.tg_key("TG_API_ID"), config.tg_key("TG_API_HASH")
     if not (api_id and api_hash):
         return {"ok": False, "error": "NO_TG_KEYS"}
     env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""),
@@ -51,10 +51,7 @@ def send(phone, text, name=""):
 
 
 def to_manager(text):
-    """Company account → manager's phone; if that fails, the bot → manager's chat id (if set)."""
-    phone = config.manager_phone()
-    if phone and send(phone, text, "Менеджер HYBRO").get("ok"):
-        return True
+    """The bot → manager's chat id."""
     token, chat = config.env("TELEGRAM_BOT_TOKEN"), config.env("HYBRO_MANAGER_TG_CHAT_ID")
     if not (token and chat):
         log.error("hybro-crm: MANAGER NOT NOTIFIED, not set in Keys: %s", ", ".join(
@@ -88,10 +85,12 @@ def ttn_to_client(rec, ttn, kinds):
     """Client first; if not reachable, the manager gets the text to forward.
     Returns "client" | "manager" | "none"."""
     text = ttn_text(ttn, kinds)
+    card = rec.get("card_id")
     r = send(rec.get("phone"), text, rec.get("name") or "")
     if r.get("ok"):
+        to_manager(f"ТТН {ttn} створено, клієнту надіслано в Telegram разом із відео.\n"
+                   f"Картка №{card} · {rec.get('name')}, {rec.get('phone')}")
         return "client"
-    card = rec.get("card_id")
     # no company account set up is the normal mode, not a failure; a real failure is worth naming
     why = "" if r.get("error") in ("NO_TG_KEYS", "NO_TELETHON") else \
         f"Сам написати клієнту не зміг ({r.get('error')}).\n"

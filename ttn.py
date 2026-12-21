@@ -118,7 +118,7 @@ def _resend():
         if rec.get("notified") != "none" or (rec.get("ttn") or {}).get("by") != "plugin":
             continue
         number, tries = rec["ttn"]["number"], rec.get("notify_tries", 0) + 1
-        if tries > 20:
+        if tries > 60:
             continue
         state.update(rec["session_id"], notify_tries=tries)
         try:

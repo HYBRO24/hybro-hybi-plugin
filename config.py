@@ -45,7 +45,7 @@ def widget_token(channel):
 # ---------- Nova Poshta / waybills ----------
 NP_SENDER_CITY = "db5c8902-391c-11dd-90d9-001a92567626"   # Черкаси (CityRef); client to confirm
 PAID_STATUSES = {11: "HYBRO Towel → Оплачено", 81: "HYBRID → Оплачено"}  # the manager's «go» for a waybill
-TTN_POLL_SECONDS = 180
+TTN_POLL_SECONDS = 60
 # Packed weight, kg, by the start of the product name (longest prefix wins). Client 21.12; HYBRID 375 — brief R60.
 # Unknown models weigh DEFAULT_WEIGHT (owner YDC 21.12); NP re-weighs at the branch anyway.
 DEFAULT_WEIGHT = 10
@@ -73,13 +73,9 @@ NP_SHIP = "next_workday"          # client 21.12: shipped the next working day a
 NP_SEAT_PER_ITEM = True           # client 21.12: every product is its own box (seat)
 
 
-# Manager notices (new order, waybill the client did not get) go from the company Telegram account
-# to the phone in HYBRO_MANAGER_PHONE (Hermes Keys). No number in the code.
-MANAGER_PHONE = ""
-
-
-def manager_phone():
-    return env("HYBRO_MANAGER_PHONE") or MANAGER_PHONE
+def tg_key(name):
+    """TG_API_ID / TG_API_HASH: the bridge keeps them in the main ~/.hermes/.env, not in the profile."""
+    return env(name) or _env_file(name, os.path.join(os.path.expanduser("~"), ".hermes"))
 
 
 def np_sender_city():
@@ -126,10 +122,10 @@ def weight_of(lines):
 BOT_SIGNATURE = ""  # replies are posted from the «Хайбі» KeyCRM user, so no prefix needed
 
 
-def _env_file(name):
+def _env_file(name, home=None):
     """This profile's Hermes Keys, read live: a running process does not see keys saved later."""
     try:
-        with open(os.path.join(os.environ["HERMES_HOME"], ".env"), encoding="utf-8") as f:
+        with open(os.path.join(home or os.environ["HERMES_HOME"], ".env"), encoding="utf-8") as f:
             for line in f:
                 k, sep, v = line.strip().partition("=")
                 if sep and k.removeprefix("export ").strip() == name:
