@@ -1,17 +1,15 @@
-"""The client's waybill goes from the company Telegram account (MTProto), by phone; the manager's
-notices go from the bot. The plugin has no Telethon of its own: it runs tg_send.py with the bridge's venv.
+"""The client's waybill goes from the company Telegram account, by phone, through the queue of the
+MTProto bridge; the manager's notices go from the bot.
 If the client cannot be reached, the same text goes to the manager to forward."""
 import json
 import logging
 import os
-import subprocess
 import time
 from pathlib import Path
 
 from . import config
 
 log = logging.getLogger("hybro_crm")
-HERE = Path(__file__).resolve().parent
 
 VIDEOS = {
     "hybro": ["Складання та монтаж: https://www.youtube.com/watch?v=2jVK9yHACBw",
@@ -23,30 +21,45 @@ VIDEOS = {
 }
 
 
-def _tg_dir():
-    return Path(config.env("HYBRO_TG_DIR") or Path.home() / "tg-mtproto")
+def _outbox():
+    return Path(config.env("HYBRO_TG_DIR") or Path.home() / "tg-mtproto") / "outbox"
 
 
-def send(phone, text, name=""):
-    """→ {"ok": bool, "error"?}. Never raises."""
-    py = _tg_dir() / ".venv" / "bin" / "python"
-    if not py.exists():
-        return {"ok": False, "error": "NO_TELETHON"}
-    api_id, api_hash = config.tg_key("TG_API_ID"), config.tg_key("TG_API_HASH")
-    if not (api_id and api_hash):
-        return {"ok": False, "error": "NO_TG_KEYS"}
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""),
-           "TG_API_ID": api_id, "TG_API_HASH": api_hash}
+def send(job_id, phone, text, name="", wait=60):
+    """Ask the bridge (hybro-tg-bridge, the only holder of the company account) to write to a phone.
+    Job: outbox/<id>.json; answer: outbox/done/<id>.json. The bridge never sends one id twice.
+    → {"ok": bool, "error"?}. Never raises."""
+    box = _outbox()
+    if not box.is_dir():
+        return {"ok": False, "error": "NO_QUEUE"}          # the bridge has no queue yet
+    job, done = box / f"{job_id}.json", box / "done" / f"{job_id}.json"
+    out = None
     try:
-        p = subprocess.run([str(py), "-I", str(HERE / "tg_send.py")], env=env, timeout=90,
-                           input=json.dumps({"phone": phone, "text": text, "name": name,
-                                             "session": str(_tg_dir() / "hybi-notify")}),
-                           capture_output=True, text=True)
-        out = json.loads((p.stdout or "").strip().splitlines()[-1])
+        if not done.exists() and not job.exists():
+            tmp = box / f"{job_id}.tmp"
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                json.dump({"id": job_id, "phone": phone, "name": name, "text": text}, f, ensure_ascii=False)
+            os.replace(tmp, job)
+        end = time.time() + wait
+        while out is None:
+            try:
+                out = json.loads(done.read_text(encoding="utf-8"))
+            except (OSError, ValueError):                  # not there yet, or half-written
+                if time.time() >= end:
+                    # taken back in time → surely not sent by us; otherwise nobody knows
+                    try:
+                        job.unlink()
+                    except OSError:
+                        pass
+                    out = {"ok": False, "error": "TIMEOUT"}
+                else:
+                    time.sleep(1)
     except Exception as e:
         out = {"ok": False, "error": type(e).__name__}
+    if not isinstance(out, dict):
+        out = {"ok": False, "error": "UNKNOWN"}
     if not out.get("ok"):
-        log.warning("hybro-crm: telegram send failed: %s", out.get("error"))
+        log.warning("hybro-crm: message to the client not sent: %s", out.get("error"))
     return out
 
 
@@ -86,15 +99,17 @@ def ttn_to_client(rec, ttn, kinds):
     Returns "client" | "manager" | "none"."""
     text = ttn_text(ttn, kinds)
     card = rec.get("card_id")
-    r = send(rec.get("phone"), text, rec.get("name") or "")
-    if r.get("ok"):
-        to_manager(f"ТТН {ttn} створено, клієнту надіслано в Telegram разом із відео.\n"
-                   f"Картка №{card} · {rec.get('name')}, {rec.get('phone')}")
+    who = f"Картка №{card} · {rec.get('name')}, {rec.get('phone')}"
+    r = send(f"{card}-{ttn}", rec.get("phone"), text, rec.get("name") or "")
+    if r.get("ok") is True:
+        to_manager(f"ТТН {ttn} створено, клієнту надіслано в Telegram разом із відео.\n{who}")
         return "client"
-    # no company account set up is the normal mode, not a failure; a real failure is worth naming
-    why = "" if r.get("error") in ("NO_TG_KEYS", "NO_TELETHON") else \
-        f"Сам написати клієнту не зміг ({r.get('error')}).\n"
-    if to_manager(f"ТТН створено. Перешліть клієнту, будь ласка, текст нижче.\n{why}"
-                  f"Картка №{card} · {rec.get('name')}, {rec.get('phone')}\n\n{text}"):
-        return "manager"
-    return "none"
+    err = r.get("error")
+    if err in ("UNKNOWN", "TIMEOUT"):
+        head = ("ТТН створено, але невідомо, чи клієнт отримав її в Telegram. Перевірте чат з акаунта "
+                "компанії; якщо повідомлення там немає, перешліть текст нижче.")
+    else:                       # no queue at the bridge is the normal mode, not a failure
+        why = {"NO_QUEUE": "", "NO_TELEGRAM": "Клієнта не знайдено в Telegram за цим номером.\n"}.get(
+            err, f"Сам написати клієнту не зміг ({err}).\n")
+        head = f"{why}ТТН створено. Перешліть клієнту, будь ласка, текст нижче."
+    return "manager" if to_manager(f"{head}\n{who}\n\n{text}") else "none"

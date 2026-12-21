@@ -73,11 +73,6 @@ NP_SHIP = "next_workday"          # client 21.12: shipped the next working day a
 NP_SEAT_PER_ITEM = True           # client 21.12: every product is its own box (seat)
 
 
-def tg_key(name):
-    """TG_API_ID / TG_API_HASH: the bridge keeps them in the main ~/.hermes/.env, not in the profile."""
-    return env(name) or _env_file(name, os.path.join(os.path.expanduser("~"), ".hermes"))
-
-
 def np_sender_city():
     return env("HYBRO_NP_SENDER_CITY") or NP_SENDER_CITY
 
@@ -122,10 +117,10 @@ def weight_of(lines):
 BOT_SIGNATURE = ""  # replies are posted from the «Хайбі» KeyCRM user, so no prefix needed
 
 
-def _env_file(name, home=None):
+def _env_file(name):
     """This profile's Hermes Keys, read live: a running process does not see keys saved later."""
     try:
-        with open(os.path.join(home or os.environ["HERMES_HOME"], ".env"), encoding="utf-8") as f:
+        with open(os.path.join(os.environ["HERMES_HOME"], ".env"), encoding="utf-8") as f:
             for line in f:
                 k, sep, v = line.strip().partition("=")
                 if sep and k.removeprefix("export ").strip() == name:
