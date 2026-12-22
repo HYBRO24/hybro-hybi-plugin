@@ -2,6 +2,7 @@
 from . import ttn
 from .delivery import CHECK_SCHEMA, UPDATE_SCHEMA, check_delivery, update_delivery
 from .order import SCHEMA, create_order
+from .stock import SCHEMA as STOCK_SCHEMA, check_stock
 from .sync import on_turn
 
 
@@ -18,6 +19,8 @@ def register(ctx):
                       handler=check_delivery, description="Перевірка доставки Новою Поштою", emoji="📦")
     ctx.register_tool(name="update_delivery", toolset="hybro_crm", schema=UPDATE_SCHEMA,
                       handler=update_delivery, description="Зміна доставки до створення ТТН", emoji="📦")
+    ctx.register_tool(name="check_stock", toolset="hybro_crm", schema=STOCK_SCHEMA,
+                      handler=check_stock, description="Наявність на складі", emoji="📦")
     ttn.start()  # background: paid cards → waybill (for now: log only)
     # after every reply: copy the order's chat to KeyCRM and keep appending to it
     if hasattr(ctx, "register_hook"):

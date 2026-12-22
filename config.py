@@ -9,6 +9,10 @@ WIDGET_HOST = "https://chat.key.live"              # KeyCRM online-chat widget b
 PRICES_URL = "https://hybro24.github.io/hybro-dealer/prices.json"
 PRICES_TTL = 600  # s
 
+STOCK_REPO = "HYBRO24/hybro-stock-data"   # private; token in Hermes Keys: HYBRO_STOCK_TOKEN
+STOCK_TTL = 60  # s
+ORDER_LEAD_DAYS = 20  # client 22.12: made to order in ~20 days
+
 # KeyCRM ids (read 2026-12-18)
 PIPELINES = {
     "hybro":  {"pipeline_id": 1, "status_id": 15},  # HYBRO Towel → «Замовлення сайт»
@@ -54,7 +58,9 @@ WEIGHTS = {
     "HYBRO S 1K": 5,   # same panel as 1L (prices.json counts 1K as 1L)
     "HYBRO S 2M": 9,
     "HYBRO S 3M": 11,
-    "HYBRID 375": 10,
+    "HYBRID 375": 11,   # client 21.12 (was 10 from the brief)
+    "HYBRID 420": 13,
+    "HYBRID 550": 19,
 }
 # Box size, cm (length, width, height), same keys. Flatbox. 3M: client wrote «122 х 498 6» → read as 122×49×6.
 SIZES = {
@@ -62,6 +68,9 @@ SIZES = {
     "HYBRO S 1K": (62, 32, 6),
     "HYBRO S 2M": (92, 49, 6),
     "HYBRO S 3M": (122, 49, 6),
+    "HYBRID 375": (62, 62, 6),
+    "HYBRID 420": (47, 92, 6),
+    "HYBRID 550": (62, 92, 6),
 }
 NP_SENDER_CONTACT = "b40b39a6-4057-11f0-a1d5-48df37b921da"   # Сушко В. Ю., as on the latest waybills
 NP_SENDER_WAREHOUSE_REF = "7b422fb3-e1b8-11e3-8c4a-0050568002cf"  # Черкаси, відділення №2 (вантажне)
