@@ -33,12 +33,12 @@ def create_card(*, title, source_id, pipeline_id, status_id, contact, products, 
     return card
 
 
-def promote_card(card_id, status_id, products, comment):
+def promote_card(card_id, pipeline_id, status_id, products, comment):
     """A lead card becomes the order: new stage, the goods and the order summary on the same card.
-    Checked live 22.12: the API takes «products» on PUT. Reads lag behind writes (see append_comment),
+    Checked live 22.12: the API takes «products» and a new «pipeline_id» (other pipeline) on PUT. Reads lag behind writes (see append_comment),
     so the answer of the PUT is trusted, not an immediate re-read. False only if KeyCRM refused."""
     r = _api("PUT", f"/pipelines/cards/{card_id}", data={
-        "status_id": status_id, "manager_comment": comment,
+        "pipeline_id": pipeline_id, "status_id": status_id, "manager_comment": comment,
         "products": [{k: p[k] for k in ("sku", "name", "price", "quantity")} for p in products]})
     return not (isinstance(r, dict) and r.get("status") is False)
 

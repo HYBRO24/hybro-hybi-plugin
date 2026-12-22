@@ -152,10 +152,10 @@ def create_order(args, **kw):
             comment = _summary(args, lines, channel, total, checked)
             lead = key and state.seen("lead:" + key)
             promoted = False
-            if lead and lead.get("kind") == kind:     # the manager request becomes the order: same card
-                try:
-                    promoted = keycrm.promote_card(lead["card_id"], config.PIPELINES[kind]["status_id"],
-                                                   lines, comment)
+            if lead:                                   # the manager request becomes the order: same card,
+                try:                                   # moved to the order's pipeline if that differs
+                    promoted = keycrm.promote_card(lead["card_id"], config.PIPELINES[kind]["pipeline_id"],
+                                                   config.PIPELINES[kind]["status_id"], lines, comment)
                 except Exception:
                     log.exception("hybro-crm: lead card %s not promoted, making a new card", lead["card_id"])
             if promoted:
