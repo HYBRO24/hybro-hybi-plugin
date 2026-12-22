@@ -91,10 +91,23 @@ def ttn_enabled():
     return env("HYBRO_TTN_ENABLED") == "1"
 
 
+PACKED_WITH = ("ТРИМАЧ", "ГАЧОК")  # holders and hooks ship inside the towel-warmer box (client 22.12)
+
+
+def _packed(ln):
+    return str(ln.get("name") or "").upper().startswith(PACKED_WITH)
+
+
+def _main_lines(lines):
+    """Without holders/hooks, unless the order is only those (then they are the parcel)."""
+    main = [l for l in lines if not _packed(l)]
+    return main or list(lines)
+
+
 def seats_of(lines):
-    """One box per product: [{name, weight, size}]."""
+    """One box per product: [{name, weight, size}]. Holders/hooks add no seat."""
     out = []
-    for ln in lines:
+    for ln in _main_lines(lines):
         name = str(ln.get("name") or "").upper()
         keys = [k for k in WEIGHTS if name.startswith(k.upper())]
         key = max(keys, key=len) if keys else None
@@ -113,7 +126,7 @@ def description_of(lines):
 def weight_of(lines):
     """[{name, quantity}] → (kg, [names weighed by DEFAULT_WEIGHT because their weight is unknown])."""
     total, assumed = 0.0, []
-    for ln in lines:
+    for ln in _main_lines(lines):
         name = str(ln.get("name") or "").upper()
         keys = [k for k in WEIGHTS if name.startswith(k.upper())]
         if not keys:
