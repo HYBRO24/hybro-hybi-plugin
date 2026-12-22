@@ -16,10 +16,13 @@ ORDER_LEAD_DAYS = 20  # client 22.12: made to order in ~20 days
 # KeyCRM ids (read 2026-12-18)
 PIPELINES = {
     "hybro":  {"pipeline_id": 1, "status_id": 15},  # HYBRO Towel → «Замовлення сайт»
-    "hybrid": {"pipeline_id": 2, "status_id": 16},  # HYBRID → «Новий»
+    "hybrid": {"pipeline_id": 2, "status_id": 85},  # HYBRID → «Замовлення сайт» (client 22.12; was 16 «Новий»)
     "dealer": {"pipeline_id": 5, "status_id": 43},  # Потенційний Дилер → «Новий»
 }
+# «Заявка на менеджера»: someone only asks for a manager, no order yet (read in KeyCRM 22.12)
+LEAD_STATUSES = {"hybro": 2, "hybrid": 17}
 HYBRID_SECTIONS = {"hybrid", "hybridc"}
+ACCESSORY_SECTIONS = {"trymach", "hachok"}  # holders/hooks never decide the pipeline
 
 # per channel: KeyCRM source + chat channel widget
 # Telegram has no KeyCRM widget/source of its own yet: it falls back to the site's
@@ -49,6 +52,8 @@ def widget_token(channel):
 # ---------- Nova Poshta / waybills ----------
 NP_SENDER_CITY = "db5c8902-391c-11dd-90d9-001a92567626"   # Черкаси (CityRef); client to confirm
 PAID_STATUSES = {11: "HYBRO Towel → Оплачено", 81: "HYBRID → Оплачено"}  # the manager's «go» for a waybill
+# «Оплачено 50%»: made to order, half paid → «in production» message, no waybill yet
+HALF_STATUSES = {83: "HYBRO Towel → Оплачено 50%", 84: "HYBRID → Оплачено 50%"}
 TTN_POLL_SECONDS = 60
 # Packed weight, kg, by the start of the product name (longest prefix wins). Client 21.12; HYBRID 375 — brief R60.
 # Unknown models weigh DEFAULT_WEIGHT (owner YDC 21.12); NP re-weighs at the branch anyway.

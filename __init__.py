@@ -1,6 +1,7 @@
 """hybro-crm: Хайбі оформлює замовлення в KeyCRM. Опис — README.md."""
 from . import ttn
 from .delivery import CHECK_SCHEMA, UPDATE_SCHEMA, check_delivery, update_delivery
+from .lead import SCHEMA as LEAD_SCHEMA, request_manager
 from .order import SCHEMA, create_order
 from .stock import SCHEMA as STOCK_SCHEMA, check_stock
 from .sync import on_turn
@@ -15,6 +16,8 @@ def register(ctx):
         description="Оформлення замовлення HYBRO в KeyCRM",
         emoji="🧾",
     )
+    ctx.register_tool(name="request_manager", toolset="hybro_crm", schema=LEAD_SCHEMA,
+                      handler=request_manager, description="Заявка менеджеру без замовлення", emoji="🙋")
     ctx.register_tool(name="check_delivery", toolset="hybro_crm", schema=CHECK_SCHEMA,
                       handler=check_delivery, description="Перевірка доставки Новою Поштою", emoji="📦")
     ctx.register_tool(name="update_delivery", toolset="hybro_crm", schema=UPDATE_SCHEMA,

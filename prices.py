@@ -50,7 +50,7 @@ def resolve(lines):
 def pipeline_kind(lines, is_dealer=False):
     if is_dealer:
         return "dealer"
-    secs = {ln["section"] for ln in lines}
+    secs = {ln["section"] for ln in lines} - config.ACCESSORY_SECTIONS
     if secs and secs <= config.HYBRID_SECTIONS:
         return "hybrid"
     return "hybro"

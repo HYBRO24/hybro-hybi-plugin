@@ -132,13 +132,29 @@ def _resend():
         _send(rec, number, lines, again=True)
 
 
+def _half(rec, card):
+    """Half paid: one message «у виготовленні», no waybill. Once per order."""
+    if rec.get("half") or not config.ttn_enabled():
+        return
+    state.update(rec["session_id"], half={"at": time.strftime("%Y-%m-%d %H:%M:%S")})   # first: never twice
+    where = notify.half_to_client(rec)
+    _note(rec["card_id"], {"client": "Хайбі: клієнту надіслано повідомлення, що замовлення у виготовленні (оплата 50%).",
+                           "manager": "Хайбі: повідомлення про виготовлення передано менеджеру, щоб переслав клієнту.",
+                           "none": "Хайбі: нікому не надіслано повідомлення про виготовлення, напишіть клієнту вручну."}[where])
+    _log(f"картка {card['id']}: оплата 50%, повідомлення → {where}")
+
+
 def tick():
     _resend()
     open_recs = {r["card_id"]: r for r in state.sessions() if r.get("card_id") and not r.get("ttn")}
     if not open_recs:
         return 0
-    cards = keycrm.cards_in(list(config.PAID_STATUSES))
+    all_cards = keycrm.cards_in(list(config.PAID_STATUSES) + list(config.HALF_STATUSES))
+    cards = [c for c in all_cards if c.get("status_id") not in config.HALF_STATUSES]
     paid = {c.get("id") for c in cards}
+    for c in all_cards:
+        if c.get("status_id") in config.HALF_STATUSES and open_recs.get(c.get("id")):
+            _half(open_recs[c["id"]], c)
     for cid, rec in open_recs.items():        # left «Оплачено»: forget the last decision, so moving
         if cid not in paid and rec.get("ttn_plan"):   # it back to «Оплачено» tries again
             state.update(rec["session_id"], ttn_plan=None)

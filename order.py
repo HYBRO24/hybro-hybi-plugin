@@ -114,6 +114,13 @@ def _notify_manager(text):
     return notify.to_manager(text)
 
 
+def _note_lead(lead_id, order_id):
+    try:
+        keycrm.append_comment(lead_id, f"Хайбі: клієнт оформив замовлення, воно в картці №{order_id}.")
+    except Exception:
+        log.warning("hybro-crm: lead card %s note failed", lead_id)
+
+
 def create_order(args, **kw):
     session_id = kw.get("session_id") or ""
     key = kw.get("conversation_id") or session_id
@@ -143,11 +150,24 @@ def create_order(args, **kw):
             total = sum(l["price"] * l["quantity"] for l in lines)
             checked = dlv.checked(session_id)
             comment = _summary(args, lines, channel, total, checked)
-            card = keycrm.create_card(
-                title=f"Хайбі: {name}",
-                source_id=config.source_id(channel),
-                contact={"full_name": name, "phone": phone},
-                products=lines, comment=comment, **config.PIPELINES[kind])
+            lead = key and state.seen("lead:" + key)
+            promoted = False
+            if lead and lead.get("kind") == kind:     # the manager request becomes the order: same card
+                try:
+                    promoted = keycrm.promote_card(lead["card_id"], config.PIPELINES[kind]["status_id"],
+                                                   lines, comment)
+                except Exception:
+                    log.exception("hybro-crm: lead card %s not promoted, making a new card", lead["card_id"])
+            if promoted:
+                card = {"id": lead["card_id"], "contact_id": lead.get("contact_id")}
+            else:
+                card = keycrm.create_card(
+                    title=f"Хайбі: {name}",
+                    source_id=config.source_id(channel),
+                    contact={"full_name": name, "phone": phone},
+                    products=lines, comment=comment, **config.PIPELINES[kind])
+                if lead:
+                    _note_lead(lead["card_id"], card["id"])
             card_id = card["id"]
             title = f"№{card_id}"
             if key:
@@ -164,9 +184,12 @@ def create_order(args, **kw):
                          args=(f"Нове замовлення від Хайбі ({config.CHANNELS[channel]['label']})\n"
                                f"{title} · {name}, {phone}\n{comment}",)).start()
         if session_id:  # chat copy: the post_llm_call hook after this turn, or the timer
-            state.put({"session_id": session_id, "card_id": card_id, "contact_id": contact_id,
-                       "channel": channel, "name": name, "phone": phone, "recipient": recipient,
-                       "pipeline": kind, "delivery": checked})
+            rec = dict(state.get(session_id) or {}) if promoted else {}   # keeps the chat of the lead
+            rec.pop("lead", None)
+            rec.update({"session_id": session_id, "card_id": card_id, "contact_id": contact_id,
+                        "channel": channel, "name": name, "phone": phone, "recipient": recipient,
+                        "pipeline": kind, "delivery": checked})
+            state.put(rec)
             threading.Thread(target=sync.fallback, args=(session_id,), daemon=True).start()
         return json.dumps({"ok": True, "order": title, "total": total,
                            "items": [f"{l['name']} × {l['quantity']}" for l in lines],

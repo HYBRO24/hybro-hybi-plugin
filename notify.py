@@ -113,3 +113,26 @@ def ttn_to_client(rec, ttn, kinds):
             err, f"Сам написати клієнту не зміг ({err}).\n")
         head = f"{why}ТТН створено. Перешліть клієнту, будь ласка, текст нижче."
     return "manager" if to_manager(f"{head}\n{who}\n\n{text}") else "none"
+
+
+def half_text(days):
+    return ("Дякуємо, оплату 50% отримали! Замовлення передано у виготовлення, це орієнтовно "
+            f"{days} днів. Коли воно буде готове, напишемо й попросимо доплатити решту 50%, "
+            "після цього відправимо Новою Поштою й надішлемо номер ТТН.")
+
+
+def half_to_client(rec):
+    """«Оплачено 50%»: tell the client it is in production. Client first, else the manager forwards.
+    Returns "client" | "manager" | "none"."""
+    text = half_text(config.ORDER_LEAD_DAYS)
+    card = rec.get("card_id")
+    who = f"Картка №{card} · {rec.get('name')}, {rec.get('phone')}"
+    r = send(f"{card}-half", rec.get("phone"), text, rec.get("name") or "")
+    if r.get("ok") is True:
+        to_manager(f"Оплата 50%: клієнту надіслано повідомлення «у виготовленні».\n{who}")
+        return "client"
+    head = ("Оплата 50%. Сам написати клієнту не зміг, перешліть, будь ласка, текст нижче."
+            if r.get("error") not in ("UNKNOWN", "TIMEOUT") else
+            "Оплата 50%. Невідомо, чи клієнт отримав повідомлення; перевірте чат з акаунта компанії, "
+            "інакше перешліть текст нижче.")
+    return "manager" if to_manager(f"{head}\n{who}\n\n{text}") else "none"

@@ -33,6 +33,16 @@ def create_card(*, title, source_id, pipeline_id, status_id, contact, products, 
     return card
 
 
+def promote_card(card_id, status_id, products, comment):
+    """A lead card becomes the order: new stage, the goods and the order summary on the same card.
+    True only if the goods really are on the card afterwards (the API may ignore «products»)."""
+    _api("PUT", f"/pipelines/cards/{card_id}", data={
+        "status_id": status_id, "manager_comment": comment,
+        "products": [{k: p[k] for k in ("sku", "name", "price", "quantity")} for p in products]})
+    card = get_card(card_id)
+    return card.get("status_id") == status_id and len(card.get("products") or []) == len(products)
+
+
 def card_contact_id(card_id):
     card = unwrap(_api("GET", f"/pipelines/cards/{card_id}?include=contact"))
     return card.get("contact_id") or (card.get("contact") or {}).get("id")
