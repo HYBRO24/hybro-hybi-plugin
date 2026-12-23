@@ -1,7 +1,8 @@
 """check_stock: наявність на складі з приватного репозиторію HYBRO24/hybro-stock-data (stock.json).
 
 Правило клієнта 21.12: що є у файлі з qty > 0 — у наявності; чого немає (або 0) — під замовлення,
-виготовлення ORDER_LEAD_DAYS днів. Ключі файлу = назви з prices.json. Модель кількість не вигадує.
+виготовлення ORDER_LEAD_DAYS днів. Для окремих позицій є спільний ключ складу;
+якщо його немає, потрібне уточнення менеджера. Модель кількість не вигадує.
 """
 import json
 import logging
@@ -66,10 +67,30 @@ def check_stock(args, **kw):
     except Exception as e:
         log.warning("hybro-crm: stock unavailable: %s", e)
         return _out(ok=False, error="Залишки зараз недоступні. Наявність не називай, передай менеджеру.")
-    res = []
+    # WS and WB are assembled from the same HYBRO 2M W stock pool.
+    shared = {"HYBRO 2M WS": "HYBRO 2M W", "HYBRO 2M WB": "HYBRO 2M W"}
+    keys = []
     for ln in lines:
-        have = stock.get(prices._norm(ln["name"]), 0)
-        if have >= ln["quantity"]:
+        code = prices._norm(ln["name"])
+        if code in stock:
+            keys.append(code)
+        elif code in shared:
+            if shared[code] not in stock:
+                return _out(ok=False, error="Залишок для цієї позиції не визначено. Передай менеджеру.")
+            keys.append(shared[code])
+        else:
+            keys.append(code)
+    # Exact and shared records can overlap physically; do not combine them speculatively.
+    for code, pool in shared.items():
+        if code in keys and pool in keys:
+            return _out(ok=False, error="Залишки позицій можуть перетинатись. Передай менеджеру.")
+    totals = {}
+    for ln, key in zip(lines, keys):
+        totals[key] = totals.get(key, 0) + ln["quantity"]
+    res = []
+    for ln, key in zip(lines, keys):
+        have = stock.get(key, 0)
+        if have >= totals[key]:
             res.append({"name": ln["name"], "qty": ln["quantity"], "status": "в наявності", "in_stock": have})
         else:
             res.append({"name": ln["name"], "qty": ln["quantity"], "status": "під замовлення",
